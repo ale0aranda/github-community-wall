@@ -6,7 +6,9 @@ on:
     - cron: "0 6 * * *"
 
 permissions:
+  actions: write
   contents: write
+  pull-requests: write
 
 concurrency:
   group: update-community-walls
@@ -67,16 +69,22 @@ jobs:
             --columns 10 \
             --limit 100
 
-      - name: Commit updated walls
+      - name: Create or update pull request
+        id: create-pr
+        uses: peter-evans/create-pull-request@v7
+        with:
+          branch: automation/update-community-walls
+          delete-branch: true
+          commit-message: "chore: update community walls"
+          title: "chore: update community walls"
+          body: "Automated update of the generated community wall images."
+
+      - name: Run required checks and enable auto-merge
+        if: steps.create-pr.outputs.pull-request-number != ''
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR_BRANCH: ${{ steps.create-pr.outputs.pull-request-branch }}
+          PR_NUMBER: ${{ steps.create-pr.outputs.pull-request-number }}
         run: |
-          git add assets/followers.png assets/followers-banner.png assets/contributors.png
-
-          if git diff --cached --quiet; then
-            echo "Community walls are already up to date."
-            exit 0
-          fi
-
-          git config user.name "github-actions[bot]"
-          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git commit -m "chore: update community walls"
-          git push
+          gh workflow run ci.yml --ref "$PR_BRANCH"
+          gh pr merge "$PR_NUMBER" --auto --squash
